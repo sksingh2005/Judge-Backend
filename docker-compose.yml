@@ -1,0 +1,82 @@
+services:
+  judge-cpp:
+    image: judge-cpp
+    build:
+      context: ./judge/cpp
+    entrypoint: ["/bin/sh", "-c", "echo judge-cpp image built"]
+    restart: "no"
+
+  judge-python:
+    image: judge-python
+    build:
+      context: ./judge/python
+    entrypoint: ["/bin/sh", "-c", "echo judge-python image built"]
+    restart: "no"
+
+  judge-java:
+    image: judge-java
+    build:
+      context: ./judge/java
+    entrypoint: ["/bin/sh", "-c", "echo judge-java image built"]
+    restart: "no"
+
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-admin}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-admin123}
+      MONGO_INITDB_DATABASE: ${MONGO_DATABASE:-oa_hub}
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --username $$MONGO_INITDB_ROOT_USERNAME --password $$MONGO_INITDB_ROOT_PASSWORD --authenticationDatabase admin --eval \"db.adminCommand({ ping: 1 }).ok\" | grep 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  backend:
+    image: oa-hub-backend:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      judge-cpp:
+        condition: service_completed_successfully
+      judge-python:
+        condition: service_completed_successfully
+      judge-java:
+        condition: service_completed_successfully
+      mongo:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-5000}
+      MONGO_URI: ${MONGO_URI:-mongodb://${MONGO_ROOT_USERNAME:-admin}:${MONGO_ROOT_PASSWORD:-admin123}@mongo:27017/${MONGO_DATABASE:-oa_hub}?authSource=admin}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      CLOUDINARY_CLOUD_NAME: ${CLOUDINARY_CLOUD_NAME:-}
+      CLOUDINARY_API_KEY: ${CLOUDINARY_API_KEY:-}
+      CLOUDINARY_API_SECRET: ${CLOUDINARY_API_SECRET:-}
+      ADMIN_SECRET: ${ADMIN_SECRET:-}
+      ADMIN_DEVICE_CODE: ${ADMIN_DEVICE_CODE:-}
+      JUDGE_IMAGE_CPP: ${JUDGE_IMAGE_CPP:-judge-cpp}
+      JUDGE_IMAGE_PYTHON: ${JUDGE_IMAGE_PYTHON:-judge-python}
+      JUDGE_IMAGE_JAVA: ${JUDGE_IMAGE_JAVA:-judge-java}
+      JUDGE_IMAGE_JAVASCRIPT: ${JUDGE_IMAGE_JAVASCRIPT:-node:20.10.0-alpine}
+      JUDGE_DOCKER_MEMORY: ${JUDGE_DOCKER_MEMORY:-256m}
+      JUDGE_DOCKER_CPUS: ${JUDGE_DOCKER_CPUS:-0.5}
+      JUDGE_CMD_TIMEOUT_MS: ${JUDGE_CMD_TIMEOUT_MS:-10000}
+      DOCKER_BIN: docker
+    ports:
+      - "${PORT:-5000}:5000"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - judge_temp:/app/judge/temp
+
+volumes:
+  mongo_data:
+  judge_temp:
