@@ -4,5 +4,4 @@ data/
 npm-debug.log
 yarn-error.log
 bun.lock
-.env.example
-
+.deploy/

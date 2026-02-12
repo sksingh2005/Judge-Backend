@@ -1,20 +1,20 @@
 services:
   judge-cpp:
-    image: judge-cpp
+    image: ${JUDGE_CPP_IMAGE:-judge-cpp}
     build:
       context: ./judge/cpp
     entrypoint: ["/bin/sh", "-c", "echo judge-cpp image built"]
     restart: "no"
 
   judge-python:
-    image: judge-python
+    image: ${JUDGE_PYTHON_IMAGE:-judge-python}
     build:
       context: ./judge/python
     entrypoint: ["/bin/sh", "-c", "echo judge-python image built"]
     restart: "no"
 
   judge-java:
-    image: judge-java
+    image: ${JUDGE_JAVA_IMAGE:-judge-java}
     build:
       context: ./judge/java
     entrypoint: ["/bin/sh", "-c", "echo judge-java image built"]
@@ -39,7 +39,7 @@ services:
       start_period: 15s
 
   backend:
-    image: oa-hub-backend:latest
+    image: ${BACKEND_IMAGE:-oa-hub-backend:latest}
     build:
       context: .
       dockerfile: Dockerfile

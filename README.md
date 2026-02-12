@@ -67,6 +67,46 @@ Important residual risk:
 - The backend mounts `/var/run/docker.sock` to spawn judge containers. This is a high-privilege interface.
 - For stronger isolation, move execution to a dedicated judge service/VM (or separate node pool) and keep the API service away from the Docker socket.
 
+## CI/CD (Docker Hub -> OCI VM)
+
+This repository includes `/.github/workflows/ci-cd-oci.yml` with the following flow:
+
+1. Validate code and compose config
+2. Build and push these images to Docker Hub:
+   - `oa-hub-backend`
+   - `oa-hub-judge-cpp`
+   - `oa-hub-judge-python`
+   - `oa-hub-judge-java`
+3. Deploy to Oracle OCI VM over SSH using `scripts/deploy-vm.sh`
+
+Safety behavior:
+- If build/push fails, deploy job does not run.
+- If deploy health check fails, rollback is triggered to previously deployed images.
+
+Required GitHub Secrets:
+- `DOCKERHUB_USERNAME`
+- `DOCKERHUB_TOKEN`
+- `OCI_VM_HOST`
+- `OCI_VM_USER`
+- `OCI_VM_SSH_KEY`
+- `OCI_VM_PORT`
+- `OCI_APP_DIR` (absolute path on VM where this repo is cloned)
+
+VM requirements:
+- Docker + Docker Compose plugin installed
+- Repo cloned at `OCI_APP_DIR`
+- Production `.env` present in that directory
+
+One-time OCI VM setup:
+
+```bash
+cd /path/to/your/repo
+chmod +x scripts/deploy-vm.sh
+docker login -u <dockerhub-user>
+docker compose pull
+docker compose up -d --no-build
+```
+
 ## Adding a New Endpoint
 
 1. Choose/create the right domain route file in `routes/`
