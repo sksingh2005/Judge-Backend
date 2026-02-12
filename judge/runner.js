@@ -6,7 +6,13 @@ const TEMP_DIR = path.join(__dirname, 'temp');
 const DOCKER_BIN = process.env.DOCKER_BIN || 'docker';
 const CMD_TIMEOUT = Number.parseInt(process.env.JUDGE_CMD_TIMEOUT_MS, 10) || 10000; // 10s max by default
 const DOCKER_MEMORY_LIMIT = process.env.JUDGE_DOCKER_MEMORY || '256m';
+const DOCKER_MEMORY_SWAP = process.env.JUDGE_DOCKER_MEMORY_SWAP || DOCKER_MEMORY_LIMIT;
 const DOCKER_CPU_LIMIT = process.env.JUDGE_DOCKER_CPUS || '0.5';
+const DOCKER_PIDS_LIMIT = Number.parseInt(process.env.JUDGE_DOCKER_PIDS_LIMIT, 10) || 64;
+const DOCKER_TMPFS_SIZE = process.env.JUDGE_DOCKER_TMPFS_SIZE || '64m';
+const DOCKER_USER = process.env.JUDGE_DOCKER_USER || '65534:65534';
+const MAX_CONCURRENT_JOBS = Number.parseInt(process.env.JUDGE_MAX_CONCURRENCY, 10) || 4;
+const MAX_QUEUED_JOBS = Number.parseInt(process.env.JUDGE_MAX_QUEUE, 10) || 100;
 
 // Ensure temp dir exists
 if (!fs.existsSync(TEMP_DIR)) {
@@ -26,6 +32,46 @@ const FILE_NAMES = {
     java: 'Main.java',
     javascript: 'Main.js'
 };
+let activeJobs = 0;
+const waitQueue = [];
+
+function parseBoolean(value, defaultValue) {
+    if (value === undefined || value === null || value === '') {
+        return defaultValue;
+    }
+
+    const normalized = String(value).toLowerCase();
+    if (['1', 'true', 'yes', 'on'].includes(normalized)) return true;
+    if (['0', 'false', 'no', 'off'].includes(normalized)) return false;
+    return defaultValue;
+}
+
+const DOCKER_READ_ONLY = parseBoolean(process.env.JUDGE_DOCKER_READ_ONLY, true);
+const DOCKER_NO_NEW_PRIVS = parseBoolean(process.env.JUDGE_DOCKER_NO_NEW_PRIVS, true);
+
+function acquireExecutionSlot() {
+    return new Promise((resolve, reject) => {
+        if (activeJobs < MAX_CONCURRENT_JOBS) {
+            activeJobs += 1;
+            return resolve();
+        }
+
+        if (waitQueue.length >= MAX_QUEUED_JOBS) {
+            return reject(new Error('JudgeQueueFull'));
+        }
+
+        waitQueue.push({ resolve, reject });
+    });
+}
+
+function releaseExecutionSlot() {
+    activeJobs = Math.max(0, activeJobs - 1);
+    const next = waitQueue.shift();
+    if (next) {
+        activeJobs += 1;
+        next.resolve();
+    }
+}
 
 function runDockerCommand(args, options = {}) {
     return new Promise((resolve, reject) => {
@@ -69,6 +115,7 @@ async function runCode(language, code, input) {
     const jobId = Date.now() + Math.random().toString(36).substring(7);
     const jobDir = path.join(TEMP_DIR, jobId);
     let containerId = null;
+    let slotAcquired = false;
 
     const cleanup = () => {
         try {
@@ -79,6 +126,9 @@ async function runCode(language, code, input) {
     };
 
     try {
+        await acquireExecutionSlot();
+        slotAcquired = true;
+
         fs.mkdirSync(jobDir, { recursive: true });
 
         const fileName = FILE_NAMES[language];
@@ -95,12 +145,32 @@ async function runCode(language, code, input) {
             'none',
             '--memory',
             DOCKER_MEMORY_LIMIT,
+            '--memory-swap',
+            DOCKER_MEMORY_SWAP,
             '--cpus',
-            DOCKER_CPU_LIMIT
+            DOCKER_CPU_LIMIT,
+            '--pids-limit',
+            String(DOCKER_PIDS_LIMIT),
+            '--tmpfs',
+            `/tmp:rw,nosuid,nodev,size=${DOCKER_TMPFS_SIZE}`,
+            '--cap-drop',
+            'ALL'
         ];
 
+        if (DOCKER_READ_ONLY) {
+            createArgs.push('--read-only');
+        }
+
+        if (DOCKER_NO_NEW_PRIVS) {
+            createArgs.push('--security-opt', 'no-new-privileges');
+        }
+
+        if (DOCKER_USER) {
+            createArgs.push('--user', DOCKER_USER);
+        }
+
         if (language === 'javascript') {
-            createArgs.push('-w', '/app', image, 'node', 'Main.js');
+            createArgs.push('-w', '/tmp', image, 'node', '/tmp/Main.js');
         } else {
             createArgs.push(image);
         }
@@ -112,8 +182,8 @@ async function runCode(language, code, input) {
             throw new Error('Failed to create execution container');
         }
 
-        await runDockerCommand(['cp', codePath, `${containerId}:/app/${fileName}`]);
-        await runDockerCommand(['cp', inputPath, `${containerId}:/app/input.txt`]);
+        await runDockerCommand(['cp', codePath, `${containerId}:/tmp/${fileName}`]);
+        await runDockerCommand(['cp', inputPath, `${containerId}:/tmp/input.txt`]);
 
         let runRes = { stdout: '', stderr: '' };
         let executionError = null;
@@ -164,6 +234,9 @@ async function runCode(language, code, input) {
             } catch (rmErr) {
                 console.error(`Failed to remove container ${containerId}:`, rmErr.message);
             }
+        }
+        if (slotAcquired) {
+            releaseExecutionSlot();
         }
         cleanup();
     }

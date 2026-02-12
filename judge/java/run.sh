@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Compile
-javac Main.java
+# Compile to writable tmpfs path
+javac -d /tmp /tmp/Main.java
 COMPILE_EXIT_CODE=$?
 
 if [ $COMPILE_EXIT_CODE -ne 0 ]; then
@@ -9,9 +9,8 @@ if [ $COMPILE_EXIT_CODE -ne 0 ]; then
   exit 1
 fi
 
-# Run
-if [ -f input.txt ]; then
-    timeout 5s java Main < input.txt
+if [ -f /tmp/input.txt ]; then
+    timeout 5s java -cp /tmp Main < /tmp/input.txt
 else
-    timeout 5s java Main
+    timeout 5s java -cp /tmp Main
 fi

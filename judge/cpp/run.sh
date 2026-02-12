@@ -1,7 +1,7 @@
 #!/bin/bash
 
-# Compile
-g++ Main.cpp -O2 -o main
+# Compile in writable tmpfs path
+g++ /tmp/Main.cpp -O2 -o /tmp/main
 COMPILE_EXIT_CODE=$?
 
 if [ $COMPILE_EXIT_CODE -ne 0 ]; then
@@ -9,10 +9,8 @@ if [ $COMPILE_EXIT_CODE -ne 0 ]; then
   exit 1
 fi
 
-# Run with timeout (using timeout command from coreutils)
-# Input is fed from input.txt if it exists
-if [ -f input.txt ]; then
-    timeout 5s ./main < input.txt
+if [ -f /tmp/input.txt ]; then
+    timeout 5s /tmp/main < /tmp/input.txt
 else
-    timeout 5s ./main
+    timeout 5s /tmp/main
 fi

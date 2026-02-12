@@ -52,6 +52,21 @@ oa_hub_backend/
 - Keep app wiring in `app.js`
 - Prefer config/service factories over inline initialization
 
+## Judge Security Notes
+
+Current hardening in this repository includes:
+- Per-container resource limits (`memory`, `memory-swap`, `cpus`, `pids-limit`)
+- Network isolation (`--network none`)
+- Linux privilege hardening (`--cap-drop=ALL`, `no-new-privileges`)
+- Read-only root filesystem with writable `tmpfs` execution area
+- Non-root execution user inside judge containers
+- Queue and concurrency controls in runner (`JUDGE_MAX_CONCURRENCY`, `JUDGE_MAX_QUEUE`)
+- Endpoint-specific rate limit on `/api/execute`
+
+Important residual risk:
+- The backend mounts `/var/run/docker.sock` to spawn judge containers. This is a high-privilege interface.
+- For stronger isolation, move execution to a dedicated judge service/VM (or separate node pool) and keep the API service away from the Docker socket.
+
 ## Adding a New Endpoint
 
 1. Choose/create the right domain route file in `routes/`

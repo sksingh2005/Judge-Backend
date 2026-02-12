@@ -1,3 +1,4 @@
+const rateLimit = require('express-rate-limit');
 const Question = require('../models/Question');
 const { runCode } = require('../judge/runner');
 const { generateDriver, generatePythonDriver } = require('../judge/drivers');
@@ -5,6 +6,20 @@ const { references } = require('../judge/references');
 
 const ALLOWED_LANGUAGES = ['cpp', 'python', 'java', 'javascript'];
 const MAX_CODE_SIZE = 100000;
+const EXECUTE_RATE_LIMIT_WINDOW_MS = Number.parseInt(process.env.EXECUTE_RATE_LIMIT_WINDOW_MS, 10) || 60 * 1000;
+const EXECUTE_RATE_LIMIT_MAX = Number.parseInt(process.env.EXECUTE_RATE_LIMIT_MAX, 10) || 30;
+const executeLimiter = rateLimit({
+    windowMs: EXECUTE_RATE_LIMIT_WINDOW_MS,
+    max: EXECUTE_RATE_LIMIT_MAX,
+    standardHeaders: true,
+    legacyHeaders: false,
+    handler: (req, res) => {
+        res.status(429).json({
+            status: 'execution_busy',
+            logs: ['> Too many execution requests from this client. Please retry shortly.']
+        });
+    }
+});
 
 function buildResultLogs(userResult) {
     const logs = userResult.stdout.split('\n').filter((line) => line.trim());
@@ -84,7 +99,7 @@ function compareWithReference({ logs, refResult }) {
 }
 
 function registerExecuteRoute(app, { groq, isValidObjectId }) {
-    app.post('/api/execute', async (req, res) => {
+    app.post('/api/execute', executeLimiter, async (req, res) => {
         let { code, language, questionId, customInput } = req.body;
 
         try {
@@ -154,6 +169,9 @@ function registerExecuteRoute(app, { groq, isValidObjectId }) {
             console.error('Execution API Error:', error);
             if (error.message === 'DockerUnavailable') {
                 return res.json({ status: 'execution_unavailable', logs: ['> Execution environment unavailable (Render/Docker missing).'] });
+            }
+            if (error.message === 'JudgeQueueFull') {
+                return res.json({ status: 'execution_busy', logs: ['> Execution queue is full. Please retry shortly.'] });
             }
             return res.json({ status: 'error', logs: ['> Internal Server Error'] });
         }
